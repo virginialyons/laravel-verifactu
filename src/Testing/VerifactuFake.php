@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Vlec\Verifactu\Testing;
 
 use BcMath\Number;
+use Carbon\CarbonInterface;
 use Closure;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Database\Eloquent\Model;
@@ -13,7 +14,6 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Http;
@@ -1016,7 +1016,7 @@ class VerifactuFake extends Client implements Fake
         return Http::response(['message' => 'Not found.'], 404);
     }
 
-    protected function now(): Carbon
+    protected function now(): CarbonInterface
     {
         return Date::now('Europe/Madrid');
     }

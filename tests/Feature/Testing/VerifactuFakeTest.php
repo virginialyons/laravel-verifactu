@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\StrayRequestException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Validator;
@@ -57,6 +59,19 @@ it('issues an invoice and plays AEAT\'s acceptance through the real jobs', funct
         ->verification_url->toStartWith('https://prewww2.aeat.es/')
         ->qr->not->toBeEmpty();
 });
+
+it('issues an invoice in an app whose dates are immutable', function (): void {
+    Date::use(CarbonImmutable::class);
+    Verifactu::fake();
+    $invoice = Invoice::factory()->create();
+
+    $invoice->sendToVerifactu();
+    Verifactu::decide($invoice, InvoiceStatus::Accepted);
+
+    expect($invoice->fresh())
+        ->aeat_status->toBe(InvoiceStatus::Accepted)
+        ->issued_on->toDateString()->toBe('2026-11-19');
+})->after(fn () => Date::useDefault());
 
 it('numbers invoices in order', function (): void {
     Verifactu::fake();
