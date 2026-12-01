@@ -2,6 +2,14 @@
 
 All notable changes to `vlec/laravel-verifactu` are recorded here. Each release's notes are added when it is published on GitHub.
 
+## v0.2.3 - 2026-12-01
+
+`Verifactu::fake()` now works in an app that makes Laravel's dates immutable.
+
+- **Immutable dates:** with `Date::use(CarbonImmutable::class)`, issuing an invoice through the fake no longer throws `TypeError: VerifactuFake::now(): Return value must be of type Illuminate\Support\Carbon`.
+
+There is no API change, no new migration and no new config key.
+
 ## v0.2.2 - 2026-11-26
 
 The package now installs on Laravel 13.43.
@@ -76,6 +84,7 @@ The token decides the environment: a `vf_test_` token issues in Test, a `vf_prod
 ```bash
 composer require vlec/laravel-verifactu:^0.1
 php artisan verifactu:install
+
 
 
 ```
