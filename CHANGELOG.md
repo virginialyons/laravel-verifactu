@@ -2,7 +2,7 @@
 
 All notable changes to `vlec/laravel-verifactu` are recorded here. Each release's notes are added when it is published on GitHub.
 
-## Unreleased
+## v0.4.0 - 2026-12-02
 
 Fix an invoice, or its customer, by the number printed on it.
 
