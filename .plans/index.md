@@ -52,7 +52,7 @@ Status: `Pending` · `Planning` · `Building` · `Review` · `Done` · `Blocked`
 
 ## Current position
 
-**`0.3.0` closed (2026-12-02), not yet released.** Committed as `73f8954`; plan and tracker in [done/](done/0.3.0-fix-the-customer.md). Nothing is tagged or pushed until the owner says so. Carried findings: F013 (P2), F014, F016, F017, F018 (P3) open; F008, F009, F012, F019 (P3) fixed, not yet verified. **Next:** `package-release` for `v0.3.0` when the owner asks, then the notes for the service team (in the tracker's T5), or `create-plan` for `1.0.0`.
+**`0.3.0` released (2026-12-02) as `v0.3.0`, GitHub and Packagist.** Plan and tracker in [done/](done/0.3.0-fix-the-customer.md). Carried findings: F013 (P2), F014, F016, F017, F018 (P3) open; F008, F009, F012, F019 (P3) fixed, not yet verified. The owner sends the service team the notes in the tracker's T5 (the method's name and answer, and the changes for its Laravel guide). **Next:** `create-plan` for `1.0.0`.
 
 ---
 
@@ -89,3 +89,4 @@ None.
 | 2026-12-02 | `0.3.0` plan written (Draft) from the owner's brief: `verifactu:fix-customer`, `InvoiceData::correctingCustomer()`, the `CorrectsCustomers` hook, `verifactu:correct` by uuid. Decomplex DEX-001 applied. Revised for the service's `GET /aeat-error-codes` (`Verifactu::listAeatErrorCodes()`); approved by the owner. |
 | 2026-12-02 | `0.3.0` built: T1–T5 verified, option A (no status or error gate), the command's tax-ID check removed, milestone review clean. |
 | 2026-12-02 | `0.3.0` closed. `laravel:laravel-simplifier`: five changes applied (integer keys `int`/`integer` and `\A\d+\z` in `FindsInvoices`; `fix-customer` catches `VerifactuException\|InvalidArgumentException`, with a missing-token test; `isNotOnVerifactu()`; `anyFilled()`; the cancel question moved into `fix()`). `orchestra/testbench` 11.3.1 (owner). `composer test` green (498 tests), mutation 93.61%. Done when shown in the workbench against the local service in Test: two invoices rejected by AEAT with 1239; `listAeatErrorCodes()` 19 codes, equal to the fake's snapshot; `fix-customer` by uuid issued an R4 by replacement (`0.00`/`0.00`) that AEAT accepted (CSV `A-37F89MKL9KNSRC`); `verifactu:correct` by uuid sent a record again; `fix-customer --cancel` cancelled the other at AEAT. Skills equal the service's copies; no app names. Committed `73f8954`; plan archived. |
+| 2026-12-02 | `0.3.0` released (`v0.3.0`, GitHub and Packagist). The changelog's Unreleased section named `v0.3.0` before the tag and used as the release notes; the `update-changelog` workflow then had nothing to add. |
