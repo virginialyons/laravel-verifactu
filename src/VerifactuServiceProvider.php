@@ -10,6 +10,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\ServiceProvider;
 use Vlec\Verifactu\Console\Commands\CorrectCommand;
 use Vlec\Verifactu\Console\Commands\FixCustomerCommand;
+use Vlec\Verifactu\Console\Commands\FixInvoiceCommand;
 use Vlec\Verifactu\Console\Commands\InstallCommand;
 use Vlec\Verifactu\Console\Commands\RefreshPendingCommand;
 use Vlec\Verifactu\Console\Commands\StatusCommand;
@@ -61,6 +62,7 @@ class VerifactuServiceProvider extends ServiceProvider
             StatusCommand::class,
             RefreshPendingCommand::class,
             CorrectCommand::class,
+            FixInvoiceCommand::class,
             FixCustomerCommand::class,
         ]);
 

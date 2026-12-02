@@ -65,10 +65,23 @@ class Invoice extends Model implements CorrectsCustomers, VerifactuInvoice
     }
 
     /**
+     * The customer lives on each invoice row here, so it is corrected on this
+     * customer's invoices not yet sent, the ones made from now on.
+     */
+    public function correctCustomer(string $taxId, string $name): void
+    {
+        self::query()
+            ->where('is_simplified', false)
+            ->where('customer_tax_id', $this->customer_tax_id)
+            ->whereNull('verifactu_uuid')
+            ->update(['customer_tax_id' => $taxId, 'customer_name' => $name]);
+    }
+
+    /**
      * The corrective invoice to the right customer: the one made before, or a
      * new one. Once sent, it keeps the customer it was sent to.
      */
-    public function correctCustomer(string $taxId, string $name): self
+    public function correctiveInvoiceTo(string $taxId, string $name): self
     {
         $corrective = $this->corrections()->firstOrNew(['corrects_customer' => true]);
 

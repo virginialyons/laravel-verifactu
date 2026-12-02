@@ -7,17 +7,24 @@ namespace Vlec\Verifactu\Contracts;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * An invoice model whose customer verifactu:fix-customer can correct.
+ * An invoice model whose customer verifactu:fix-customer and
+ * verifactu:fix-invoice can correct.
  */
 interface CorrectsCustomers
 {
     /**
-     * Corrects the customer of this invoice in the app, and returns the corrective
-     * invoice to them: a new row, saved and not sent, whose toVerifactu() returns
+     * Corrects this invoice's customer in the app, wherever the app keeps it,
+     * so the invoices made from now on go out to them. Invoices already on
+     * Verifactu stay as they were sent.
+     */
+    public function correctCustomer(string $taxId, string $name): void;
+
+    /**
+     * The corrective invoice of this one to the right customer: a new row,
+     * saved and not sent, whose toVerifactu() returns
      * InvoiceData::correctingCustomer($this, ...). Called again for the same
      * invoice, it returns the row it made the first time; once that row is on
-     * Verifactu, it is returned as it is, and the app's customer is left as
-     * it was sent.
+     * Verifactu, it is returned as it is.
      */
-    public function correctCustomer(string $taxId, string $name): Model&VerifactuInvoice;
+    public function correctiveInvoiceTo(string $taxId, string $name): Model&VerifactuInvoice;
 }

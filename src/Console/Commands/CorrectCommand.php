@@ -13,7 +13,7 @@ use Vlec\Verifactu\Exceptions\VerifactuException;
 
 use function Laravel\Prompts\text;
 
-#[Signature('verifactu:correct {invoice : The invoice\'s uuid on the service, or its model key} {--description= : The record\'s new description}')]
+#[Signature('verifactu:correct {invoice : The invoice number as printed, its uuid on the service, or its model key} {--description= : The record\'s new description}')]
 #[Description('Send AEAT a new record of an invoice: with a new description, or unchanged after a technical rejection')]
 class CorrectCommand extends Command
 {
@@ -21,13 +21,18 @@ class CorrectCommand extends Command
 
     public function handle(): int
     {
-        $invoice = $this->findInvoice($this->input()->string('invoice')->toString());
-
-        if ($invoice === null) {
-            $this->components->error('There is no invoice with that uuid or key.');
+        try {
+            return $this->correct();
+        } catch (VerifactuException|InvalidArgumentException $exception) {
+            $this->components->error($exception->getMessage());
 
             return self::FAILURE;
         }
+    }
+
+    protected function correct(): int
+    {
+        $invoice = $this->findInvoice($this->input()->string('invoice')->toString());
 
         if ($invoice->isNotOnVerifactu()) {
             $this->components->error('The invoice is not on Verifactu yet: send it with sendToVerifactu() first.');
@@ -47,13 +52,7 @@ class CorrectCommand extends Command
             $description = null;
         }
 
-        try {
-            $invoice->correctOnVerifactu($description);
-        } catch (VerifactuException|InvalidArgumentException $exception) {
-            $this->components->error($exception->getMessage());
-
-            return self::FAILURE;
-        }
+        $invoice->correctOnVerifactu($description);
 
         $this->components->info('The invoice has a new record, pending at AEAT.');
 

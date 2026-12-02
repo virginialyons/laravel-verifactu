@@ -293,24 +293,36 @@ try {
 
 The exception carries `status`, `errorCode`, `errors` (the fields the service refused) and `retryAfter`. A service that doesn't answer throws too, after the configured retries, and the stored status stays as it was. The next webhook settles what happened, or call `$invoice->refreshFromVerifactu()`.
 
-### Fix a customer AEAT refused
+### Fix an invoice AEAT refused
 
 AEAT rejects an invoice whose customer it doesn't know, or registers it with an error, such as a tax ID that isn't in its census. A correction can't change the customer, because the customer is printed on the invoice. Run this in your app's folder for each such invoice:
 
 ```bash
-php artisan verifactu:fix-customer 01a23389-195a-77ce-8bb3-5091e434d749
+php artisan verifactu:fix-invoice FACT-2026-00001
 ```
 
-It takes the invoice's uuid on the service, or its model key. It reads the invoice from the service and shows its status at AEAT. When AEAT answered with an error, it also shows what the code means and the service's fix for it, from the service's [list of AEAT error codes](#calling-the-api-directly), and, when the fix is a correction, the `verifactu:correct` line. This is information only: the command stops for no status or error of its own, and the service decides whether it takes the corrective invoice or the cancellation. A cancellation it refuses is shown, and the command fails; a corrective invoice it refuses fires `InvoiceNotIssued`, as for any invoice. Then it asks whether the sale was real and the customer got the invoice:
+It takes the invoice number as printed, its uuid on the service, or its model key. If more than one row of your invoice model has that number, such as rows from another system, it asks for the uuid instead. It reads the invoice from the service and shows its status at AEAT. When AEAT answered with an error, it also shows what the code means and the service's fix for it, from the service's [list of AEAT error codes](#calling-the-api-directly), and, when the fix is a correction, the `verifactu:correct` line. This is information only: the command stops for no status or error of its own, and the service decides whether it takes the corrective invoice or the cancellation. A cancellation it refuses is shown, and the command fails; a corrective invoice it refuses fires `InvoiceNotIssued`, as for any invoice. Then it asks whether the sale was real and the customer got the invoice:
 
-- **Yes:** it asks for the right Spanish tax ID and name, corrects the customer in your app through your model's `correctCustomer()`, and issues the corrective invoice it returns: an R4 by replacement, with the original's lines and total. Its corrected amounts are `0.00` after a rejection, since AEAT holds nothing of the original, or the original's own once AEAT accepted it, with or without errors. The service checks the customer as it does for any invoice; if it refuses them, `InvoiceNotIssued` fires with its error code, and you run the command again with the right customer.
-- **No:** it cancels the invoice, after you confirm. If there was a sale, issue a new invoice to the right customer.
+- **Yes:** it asks for the right Spanish tax ID and name and corrects the customer in your app through your model's `correctCustomer()`, so the invoices made from now on go out right. Then it issues the corrective invoice your model's `correctiveInvoiceTo()` returns: an R4 by replacement, with the original's lines and total. Its corrected amounts are `0.00` after a rejection, since AEAT holds nothing of the original, or the original's own once AEAT accepted it, with or without errors. The service checks the customer as it does for any invoice; if it refuses them, `InvoiceNotIssued` fires with its error code, and you run the command again with the right customer.
+- **No:** it cancels the invoice, after you confirm, and leaves the customer as it is. If there was a sale, [correct the customer](#fix-a-customer-for-the-next-invoices) and issue a new invoice to them.
 
 The original keeps its number and the status AEAT gave it; nothing more is sent for it. AEAT's answer to the corrective invoice arrives by webhook, as for any invoice.
 
-From a script or `Artisan::call()`, always pass `--no-interaction`: `--tax-id=A15022510 --name="Acme S.L." --no-interaction` corrects the customer, and `--cancel --no-interaction` cancels.
+From a script or `Artisan::call()`, always pass `--no-interaction`: `--tax-id=A15022510 --name="Acme S.L." --no-interaction` corrects the customer and issues the corrective invoice, and `--cancel --no-interaction` cancels.
 
-To correct a customer, your model implements `CorrectsCustomers`. Only your app knows where its customers live and how it makes an invoice row:
+### Fix a customer for the next invoices
+
+To correct a customer in your app without sending anything, name one of their invoices:
+
+```bash
+php artisan verifactu:fix-customer FACT-2026-00001
+```
+
+It takes the same number, uuid or key, shows the customer your app holds for that invoice, asks for the right Spanish tax ID and name, and calls your model's `correctCustomer()`. The invoice need not be on Verifactu. Invoices already on Verifactu stay as they were sent; to fix one of them, use `verifactu:fix-invoice`. Without a terminal, pass `--tax-id`, `--name` and `--no-interaction`.
+
+### The customer hook
+
+Both commands need your model to implement `CorrectsCustomers`. Only your app knows where its customers live and how it makes an invoice row:
 
 ```php
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -341,22 +353,18 @@ class Invoice extends Model implements CorrectsCustomers, VerifactuInvoice
             ->lines([TaxLine::vat($this->subtotal_cents, rate: 21)]);
     }
 
-    public function correctCustomer(string $taxId, string $name): self
+    public function correctCustomer(string $taxId, string $name): void
     {
-        $corrective = self::query()->firstOrNew(
+        $this->customer->update(['tax_id' => $taxId, 'name' => $name]);
+    }
+
+    public function correctiveInvoiceTo(string $taxId, string $name): self
+    {
+        // Its customer is the one correctCustomer() has just corrected.
+        return self::query()->firstOrCreate(
             ['corrects_customer_of_id' => $this->id],
             ['customer_id' => $this->customer_id, 'subtotal_cents' => $this->subtotal_cents],
         );
-
-        // Sent already: AEAT has it with the customer it was sent to.
-        if ($corrective->isOnVerifactu()) {
-            return $corrective;
-        }
-
-        $corrective->save();
-        $this->customer->update(['tax_id' => $taxId, 'name' => $name]);
-
-        return $corrective;
     }
 
     /**
@@ -377,7 +385,7 @@ class Invoice extends Model implements CorrectsCustomers, VerifactuInvoice
 }
 ```
 
-`correctCustomer()` returns the corrective invoice: a new row, saved and not sent. Find it by its link to the original, with `firstOrNew()`, so that running the command again returns the same row and the sale never gets two corrective invoices. Once that row is on the service, return it as it is and leave the customer alone: AEAT has the corrective invoice with the customer it was sent to, and the command doesn't send it again. A model without `CorrectsCustomers` can still `--cancel`.
+`correctCustomer()` corrects the customer wherever your app keeps it. An app that copies the customer onto each invoice row corrects the rows not yet on Verifactu as well. `correctiveInvoiceTo()` returns the corrective invoice: a new row, saved and not sent. Find it by its link to the original, with `firstOrCreate()`, so that running the command again returns the same row and the sale never gets two corrective invoices; once that row is on the service, the command doesn't send it again. A model without `CorrectsCustomers` can still `verifactu:fix-invoice --cancel`.
 
 ## Events
 
@@ -533,8 +541,9 @@ Verifactu::assertIssued($invoice, fn (array $body): bool => $body['total_amount'
 | `verifactu:install`                                  | The install wizard. Running it again adds no second set of keys or migration                     |
 | `verifactu:status`                                   | Checks the connection and the token's environment, and counts the invoices by status             |
 | `verifactu:refresh-pending`                          | Refreshes invoices `pending` for over an hour, and applies batches not applied yet. Schedule it hourly |
-| `verifactu:correct {invoice} {--description=}`       | `correctOnVerifactu()` from the command line, by the invoice's uuid on the service or its key. Without `--description` it asks for one; left empty, the record is sent again unchanged |
-| `verifactu:fix-customer {invoice} {--tax-id=} {--name=} {--cancel}` | [Fixes an invoice AEAT refused for its customer](#fix-a-customer-aeat-refused): a corrective invoice to the right customer, or a cancellation |
+| `verifactu:correct {invoice} {--description=}`       | `correctOnVerifactu()` from the command line, by the invoice number as printed, its uuid on the service or its key. Without `--description` it asks for one; left empty, the record is sent again unchanged |
+| `verifactu:fix-invoice {invoice} {--tax-id=} {--name=} {--cancel}` | [Fixes an invoice AEAT refused for its customer](#fix-an-invoice-aeat-refused), by its number, uuid or key: a corrective invoice to the right customer, or a cancellation |
+| `verifactu:fix-customer {invoice} {--tax-id=} {--name=}` | [Corrects an invoice's customer in your app](#fix-a-customer-for-the-next-invoices), so the invoices made from now on go out right. Sends nothing |
 
 `php artisan about` shows the service's URL, the environment, the invoice model and the webhook URL. It never shows the token or the secret.
 
@@ -557,7 +566,22 @@ If Boost was installed before the package, `boost:update` finds the package and 
 
 ## Upgrading
 
-Until `1.0.0`, a minor version (`0.2` → `0.3`) may change the public API: require `^0.3` and read the [changelog](CHANGELOG.md) before moving up. When a release adds a migration or a config key, its changelog entry says how to add it. Don't publish `verifactu-migrations` again: publishing renames the migration to the time it runs, so it would add a second copy of the batches table.
+Until `1.0.0`, a minor version (`0.3` → `0.4`) may change the public API: require `^0.4` and read the [changelog](CHANGELOG.md) before moving up. When a release adds a migration or a config key, its changelog entry says how to add it. Don't publish `verifactu-migrations` again: publishing renames the migration to the time it runs, so it would add a second copy of the batches table.
+
+### From 0.3 to 0.4
+
+0.4 adds no migration and no config key.
+
+1. **Require the package:**
+
+    ```bash
+    composer require vlec/laravel-verifactu:^0.4
+    ```
+
+2. **`verifactu:fix-customer` is now `verifactu:fix-invoice`**, with the same options. A script or schedule that runs `verifactu:fix-customer` to issue a corrective invoice or cancel must use the new name: `verifactu:fix-customer` now only [corrects the customer in your app](#fix-a-customer-for-the-next-invoices), and has no `--cancel`.
+3. **`CorrectsCustomers` has two methods.** 0.3's `correctCustomer()` corrected the customer and returned the corrective invoice. Split it: `correctCustomer(string $taxId, string $name): void` corrects the customer, and `correctiveInvoiceTo(string $taxId, string $name)` returns the corrective invoice (see [The customer hook](#the-customer-hook)).
+4. **All three commands take the invoice number as printed** (`FACT-2026-00001`), as well as the uuid and the model key.
+5. **Refresh the AI agent's guideline and skill** with `php artisan boost:update`, if you use [Laravel Boost](#ai-agents).
 
 ### From 0.2 to 0.3
 
@@ -569,7 +593,7 @@ Until `1.0.0`, a minor version (`0.2` → `0.3`) may change the public API: requ
     composer require vlec/laravel-verifactu:^0.3
     ```
 
-2. **To fix customers with `verifactu:fix-customer`**, implement `CorrectsCustomers` on your invoice model (see [Fix a customer AEAT refused](#fix-a-customer-aeat-refused)). Its corrective invoices need a column that links them to the original, in a migration of your own. Without it, the command can still cancel.
+2. **To fix customers with `verifactu:fix-customer`** (`verifactu:fix-invoice` since 0.4), implement `CorrectsCustomers` on your invoice model (see [The customer hook](#the-customer-hook)). Its corrective invoices need a column that links them to the original, in a migration of your own. Without it, the command can still cancel.
 3. **`verifactu:correct` asks for the description** when you run it without `--description`. Leave the answer empty to send the record again unchanged, as before. A script that runs it without a terminal, or with `--no-interaction`, isn't asked.
 4. **Refresh the AI agent's guideline and skill** with `php artisan boost:update`, if you use [Laravel Boost](#ai-agents).
 

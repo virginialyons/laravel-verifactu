@@ -2,6 +2,17 @@
 
 All notable changes to `vlec/laravel-verifactu` are recorded here. Each release's notes are added when it is published on GitHub.
 
+## Unreleased
+
+Fix an invoice, or its customer, by the number printed on it.
+
+- **`verifactu:fix-invoice {invoice}`:** 0.3's `verifactu:fix-customer` under a new name, with the same options. On a real sale it now corrects the customer in your app before it issues the corrective invoice, so the next invoices go out right. A cancellation's last line says how to correct the customer.
+- **`verifactu:fix-customer {invoice} {--tax-id=} {--name=}`:** now corrects only the customer of that invoice in your app, so the invoices made from now on go out to them. It sends nothing.
+- **`CorrectsCustomers`** has two methods: `correctCustomer(string $taxId, string $name): void` corrects the customer, and `correctiveInvoiceTo(string $taxId, string $name)` returns the corrective invoice.
+- **The invoice number as printed** (`FACT-2026-00001`) finds the invoice for `verifactu:fix-invoice`, `verifactu:fix-customer` and `verifactu:correct`, after its uuid on the service and before its model key. When more than one row has that number, the command asks for the uuid.
+
+There is no new migration and no new config key. The rename and the hook's two methods change the public API: see [Upgrading from 0.3](README.md#from-03-to-04).
+
 ## v0.3.0 - 2026-12-02
 
 Fix an invoice AEAT refused for its customer with one command.
