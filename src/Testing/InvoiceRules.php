@@ -79,6 +79,16 @@ class InvoiceRules
     protected const array LineAmounts = ['tax_base', 'tax_amount', 'equivalence_surcharge_amount'];
 
     /**
+     * What a correction by replacement carries: the corrected invoices' base and tax.
+     *
+     * @pest-mutate-ignore
+     */
+    protected const array CorrectedAmounts = ['corrected_tax_base', 'corrected_tax_amount'];
+
+    // @pest-mutate-ignore
+    protected const array CorrectionMethods = ['replacement', 'difference'];
+
+    /**
      * A rate as the service takes it: a percent with at most two decimals.
      */
     protected const string Rate = '/^\d{1,3}(\.\d{1,2})?$/';
@@ -155,6 +165,7 @@ class InvoiceRules
             ->flatMap(fn (array $line, int $index): array => Collection::make(Arr::only($line, self::LineAmounts))
                 ->mapWithKeys(fn (mixed $amount, string $field): array => ["lines.$index.$field" => $amount])
                 ->all())
+            ->merge(Collection::make(self::CorrectedAmounts)->mapWithKeys(fn (string $field): array => ["correction.$field" => Arr::get($body, "correction.$field")]))
             ->filter(fn (mixed $amount): bool => $amount !== null)
             ->prepend($body['total_amount'], 'total_amount')
             ->search(fn (mixed $amount): bool => ! is_string($amount) || ! Str::isMatch(self::Amount, $amount));
@@ -224,6 +235,24 @@ class InvoiceRules
 
         if ($intraEuSupply && $withoutForeignId) {
             return self::error('exempt_intra_eu_supply_requires_foreign_recipient', 'recipient', 'Exemption E5 (exempt supply to another EU country) needs a recipient identified by a foreign ID: country_code, id_type and id.');
+        }
+
+        $method = Arr::get($body, 'correction.method');
+
+        if ($method !== null && Collection::make(self::CorrectionMethods)->doesntContainStrict($method)) {
+            return self::error('invalid_correction_method', 'correction.method', 'correction.method must be replacement (por sustitución) or difference (por diferencias).');
+        }
+
+        $missingAmount = Collection::make(self::CorrectedAmounts)->first(fn (string $field): bool => blank(Arr::get($body, "correction.$field")));
+
+        if ($method === 'replacement' && $missingAmount !== null) {
+            return self::error('corrected_amounts_required', "correction.$missingAmount", 'A correction by replacement needs corrected_tax_base and corrected_tax_amount: the amounts of the invoice being replaced.');
+        }
+
+        $presentAmount = Collection::make(self::CorrectedAmounts)->first(fn (string $field): bool => filled(Arr::get($body, "correction.$field")));
+
+        if ($method === 'difference' && $presentAmount !== null) {
+            return self::error('corrected_amounts_not_allowed', "correction.$presentAmount", 'Only a correction by replacement carries corrected_tax_base and corrected_tax_amount. Remove them from a correction for the difference.');
         }
 
         $references = Collection::make(Arr::wrap(Arr::get($body, 'correction.corrected_invoices', [])))

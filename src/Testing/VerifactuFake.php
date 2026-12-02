@@ -99,6 +99,38 @@ class VerifactuFake extends Client implements Fake
     protected const array NoAeatAnswer = ['verification_code' => null, 'error_code' => null, 'error_message' => null, 'registered_at' => null];
 
     /**
+     * The service's list of AEAT error codes and their fixes, as it answered
+     * GET /aeat-error-codes on 2 December 2026. Refresh it when the
+     * service's list changes.
+     *
+     * @pest-mutate-ignore
+     */
+    protected const array AeatErrorCodes = [
+        'data' => [
+            ['code' => '1193', 'fix' => 'corrective_invoice', 'meaning' => 'The customer\'s tax ID isn\'t identified, or is the issuer\'s own.'],
+            ['code' => '1239', 'fix' => 'corrective_invoice', 'meaning' => 'The customer\'s tax ID isn\'t in AEAT\'s census, or is malformed.'],
+            ['code' => '2000', 'fix' => 'correction', 'meaning' => 'The record\'s hash is wrong: a fault in the service\'s chain.'],
+            ['code' => '2001', 'fix' => 'corrective_invoice', 'meaning' => 'AEAT registered the invoice, but the customer\'s tax ID isn\'t in its census.'],
+            ['code' => '2002', 'fix' => 'correction', 'meaning' => 'The previous record\'s hash has the wrong length: a fault in the service\'s chain.'],
+            ['code' => '2003', 'fix' => 'correction', 'meaning' => 'The previous record\'s hash is malformed: a fault in the service\'s chain.'],
+            ['code' => '2004', 'fix' => null, 'meaning' => 'The record\'s timestamp is more than 240 seconds from AEAT\'s clock. Nothing to correct.'],
+            ['code' => '2007', 'fix' => 'correction', 'meaning' => 'The record says it is the first, but this system already sent invoices for the issuer: a fault in the service\'s chain.'],
+            ['code' => '2008', 'fix' => 'correction', 'meaning' => 'The previous record\'s hash equals this record\'s: a fault in the service\'s chain.'],
+            ['code' => '2009', 'fix' => null, 'meaning' => 'An IPSI tax line has no regime key. Nothing to correct.'],
+            ['code' => '3000', 'fix' => 'new_invoice', 'meaning' => 'AEAT holds another record under this invoice number and date.'],
+            ['code' => '3001', 'fix' => 'person_decides', 'meaning' => 'AEAT already holds the invoice as cancelled.'],
+            ['code' => '3002', 'fix' => 'person_decides', 'meaning' => 'AEAT holds no record of the invoice.'],
+            ['code' => '3003', 'fix' => 'person_decides', 'meaning' => 'The sender may not update AEAT\'s record of the invoice.'],
+            ['code' => '3004', 'fix' => 'person_decides', 'meaning' => 'The invoice was registered through AEAT\'s web form, so it can\'t be changed.'],
+            ['code' => '3500', 'fix' => null, 'meaning' => 'AEAT\'s database had an integrity error. The service sends the record again.'],
+            ['code' => '3501', 'fix' => null, 'meaning' => 'AEAT\'s database had a technical error. The service sends the record again.'],
+            ['code' => '3502', 'fix' => 'person_decides', 'meaning' => 'The invoice a payment or property record refers to isn\'t at AEAT.'],
+            ['code' => '3503', 'fix' => 'person_decides', 'meaning' => 'The invoice doesn\'t belong to the holder AEAT has on record.'],
+        ],
+        'default_fix' => 'correction',
+    ];
+
+    /**
      * The issued invoices, by uuid.
      *
      * @var array<string, Invoice>
@@ -339,6 +371,7 @@ class VerifactuFake extends Client implements Fake
             'GET invoice-batches/{uuid}' => fn (): PromiseInterface => $this->showBatch($uuid),
             'GET invoice-batches/{uuid}/items' => fn (): PromiseInterface => $this->batchItems($uuid, $request),
             'POST tax-id-checks' => fn (): PromiseInterface => $this->answerTaxIdCheck($request->data()),
+            'GET aeat-error-codes' => fn (): PromiseInterface => Http::response(self::AeatErrorCodes),
             default => null,
         };
 
@@ -697,9 +730,11 @@ class VerifactuFake extends Client implements Fake
      */
     protected function issueRefusal(array $body): ?array
     {
+        // The service's order: the field rules, the customer, then its 409s.
         return $this->invalidity($body)
+            ?? $this->recipientRefusal($body)
             ?? $this->referenceRefusal($body)
-            ?? $this->recipientRefusal($body);
+            ?? $this->replacementRefusal($body);
     }
 
     /**
@@ -820,6 +855,40 @@ class VerifactuFake extends Client implements Fake
         }
 
         return $this->refusal(422, 'recipient_not_identified', self::RecipientNotIdentified, ['recipient.tax_id' => [self::RecipientNotIdentified]]);
+    }
+
+    /**
+     * A correction by replacement for an invoice issued here waits until
+     * AEAT has answered for that invoice: its corrected amounts state
+     * what AEAT holds for it.
+     *
+     * @param  array<mixed>  $body
+     * @return Refusal|null
+     */
+    protected function replacementRefusal(array $body): ?array
+    {
+        if (Arr::get($body, 'correction.method') !== 'replacement') {
+            return null;
+        }
+
+        /** @var list<array{number: string, issue_date: string}|array{invoice_number: string, issue_date: string}> $corrected InvoiceRules let them through */
+        $corrected = Arr::get($body, 'correction.corrected_invoices', []);
+
+        $pending = Collection::make($this->invoices)->whereStrict('status', InvoiceStatus::Pending->value);
+
+        // The first corrected invoice still waiting, in the body's order.
+        $awaiting = Collection::make($corrected)
+            ->map(fn (array $invoice): array => $this->reference('corrected', $invoice))
+            ->first(fn (array $reference): bool => $pending
+                ->whereStrict('invoice_number', $reference['invoice_number'])
+                ->whereStrict('issue_date', $reference['issue_date'])
+                ->isNotEmpty());
+
+        if ($awaiting === null) {
+            return null;
+        }
+
+        return $this->refusal(409, 'invoice_awaiting_aeat', "AEAT hasn't answered for {$awaiting['invoice_number']} yet, and a correction by replacement states what AEAT holds for it. Send it once that invoice's invoices.updated webhook arrives.");
     }
 
     /**

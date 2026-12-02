@@ -27,6 +27,8 @@ interface VerifactuInvoice
 
     public function isOnVerifactu(): bool;
 
+    public function isNotOnVerifactu(): bool;
+
     /**
      * The invoice's id on the service; throws before it is issued.
      */

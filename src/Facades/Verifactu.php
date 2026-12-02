@@ -27,6 +27,7 @@ use Vlec\Verifactu\Testing\VerifactuFake;
  * @method static array<string, mixed> createInvoiceBatch(array<string, mixed> $batch, ?string $idempotencyKey = null)
  * @method static array<string, mixed> getInvoiceBatch(string $uuid)
  * @method static array<string, mixed> listInvoiceBatchItems(string $uuid, int $page = 1)
+ * @method static array<string, mixed> listAeatErrorCodes()
  * @method static TaxIdCheck checkTaxId(string $taxId, string $name)
  * @method static VerifactuFake decide(Model&VerifactuInvoice $invoice, InvoiceStatus $status, ?string $errorCode = null, ?string $errorMessage = null)
  * @method static VerifactuFake taxIdCheck(TaxIdCheckResult $result, ?string $officialName = null)

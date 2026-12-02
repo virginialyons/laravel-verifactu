@@ -78,6 +78,11 @@ trait IssuesVerifactuInvoices
         return $this->getAttribute(static::verifactuColumn('uuid')) !== null;
     }
 
+    public function isNotOnVerifactu(): bool
+    {
+        return ! $this->isOnVerifactu();
+    }
+
     public function verifactuReference(): string
     {
         $key = $this->getKey();

@@ -6,13 +6,14 @@
 - Money is whole cents (`int`), never a float: `TaxLine::vat($baseCents, rate: 21)`, `TaxLine::exempt($baseCents)`. `$invoice->toVerifactu()->taxLines()` returns a collection of `TaxLine`.
 - `correcting($original)` and `replacing(...$invoices)` refer to each original by its full `invoice_number` and `issue_date`, so they also take an invoice from another system whose row holds them. Only invoices issued through the service can be cancelled.
 - Issue with `$invoice->sendToVerifactu()` (queued, after commit) or `Verifactu::sendBatch($invoices)`. Fix with `$invoice->correctOnVerifactu($description)`, cancel with `$invoice->cancelOnVerifactu()`: both call the service at once, so call them after the transaction commits.
+- An invoice AEAT refused for its customer is fixed with `php artisan verifactu:fix-customer {uuid}`: a corrective invoice to the right customer (R4, `InvoiceData::correctingCustomer()`), made by the model's `correctCustomer()` from `Vlec\Verifactu\Contracts\CorrectsCustomers`, or a cancellation. Read which AEAT errors need which fix from `Verifactu::listAeatErrorCodes()`; never hard-code AEAT's codes.
 - React to AEAT's answer with the events in `Vlec\Verifactu\Events` (`InvoiceIssued`, `InvoiceNotIssued`, `InvoiceAccepted`, `InvoiceRejected`…), never by polling.
 - Branch on a `VerifactuException`'s `$exception->errorCode`, never on the message.
 - In tests, call `Verifactu::fake()` and play AEAT's answer with `Verifactu::decide()`; never send to the real service.
 - Never log, print or commit `VERIFACTU_TOKEN` or `VERIFACTU_WEBHOOK_SECRET`.
 - Write the code around the package with Laravel's helpers and collections, as the package does.
 
-Activate the `laravel-verifactu-development` skill for the model, tax lines, batches, webhooks, tax-ID checks and testing.
+Activate the `laravel-verifactu-development` skill for the model, tax lines, batches, fixing a customer, webhooks, tax-ID checks and testing.
 
 @verbatim
 <code-snippet name="An invoice model" lang="php">

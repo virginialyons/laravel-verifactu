@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Workbench\App\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Vlec\Verifactu\Contracts\CorrectsCustomers;
 use Vlec\Verifactu\Contracts\VerifactuInvoice;
 use Vlec\Verifactu\InvoiceData;
 use Vlec\Verifactu\IssuesVerifactuInvoices;
@@ -24,9 +27,11 @@ use Workbench\Database\Factories\InvoiceFactory;
  * @property int $taxable_cents
  * @property bool $is_simplified
  * @property ?int $corrects_id
+ * @property bool $corrects_customer
  * @property-read ?Invoice $corrects
  */
-class Invoice extends Model implements VerifactuInvoice
+#[Fillable(['customer_tax_id', 'customer_name', 'corrects_customer'])]
+class Invoice extends Model implements CorrectsCustomers, VerifactuInvoice
 {
     /** @use HasFactory<InvoiceFactory> */
     use HasFactory;
@@ -35,6 +40,10 @@ class Invoice extends Model implements VerifactuInvoice
 
     public function toVerifactu(): InvoiceData
     {
+        if ($this->corrects_customer && $this->corrects !== null) {
+            return InvoiceData::correctingCustomer($this->corrects, Recipient::spanish((string) $this->customer_tax_id, (string) $this->customer_name));
+        }
+
         $data = InvoiceData::make("Order $this->id")
             ->lines(collect([
                 TaxLine::exempt($this->exempt_cents),
@@ -56,7 +65,22 @@ class Invoice extends Model implements VerifactuInvoice
     }
 
     /**
-     * The invoice this one corrects for the difference.
+     * The corrective invoice to the right customer: the one made before, or a
+     * new one. Once sent, it keeps the customer it was sent to.
+     */
+    public function correctCustomer(string $taxId, string $name): self
+    {
+        $corrective = $this->corrections()->firstOrNew(['corrects_customer' => true]);
+
+        if ($corrective->isNotOnVerifactu()) {
+            $corrective->fill(['customer_tax_id' => $taxId, 'customer_name' => $name])->save();
+        }
+
+        return $corrective;
+    }
+
+    /**
+     * The invoice this one corrects, for the difference or its customer.
      *
      * @return BelongsTo<self, $this>
      */
@@ -65,12 +89,23 @@ class Invoice extends Model implements VerifactuInvoice
         return $this->belongsTo(self::class, 'corrects_id');
     }
 
+    /**
+     * The invoices that correct this one.
+     *
+     * @return HasMany<self, $this>
+     */
+    public function corrections(): HasMany
+    {
+        return $this->hasMany(self::class, 'corrects_id');
+    }
+
     protected function casts(): array
     {
         return [
             'exempt_cents' => 'integer',
             'taxable_cents' => 'integer',
             'is_simplified' => 'boolean',
+            'corrects_customer' => 'boolean',
         ];
     }
 }

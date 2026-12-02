@@ -2,6 +2,20 @@
 
 All notable changes to `vlec/laravel-verifactu` are recorded here. Each release's notes are added when it is published on GitHub.
 
+## Unreleased
+
+Fix an invoice AEAT refused for its customer with one command.
+
+- **`verifactu:fix-customer {invoice}`:** fixes an invoice AEAT refused for its customer. It shows the invoice's status at AEAT and, for AEAT's error, the meaning and fix on the service's list, then goes on: the service decides what it takes. It asks whether the sale was real. If it was, it asks for the right tax ID and name, corrects the customer in your app through your model's `correctCustomer()`, and issues the corrective invoice (R4, by replacement). If it wasn't, it cancels the invoice. `--tax-id`, `--name` and `--cancel` run it without questions.
+- **`CorrectsCustomers`:** the interface your invoice model implements so the command can correct a customer. It's optional: without it, the command can still cancel.
+- **`InvoiceData::correctingCustomer($original, $recipient)`:** a corrective invoice to the right customer (R4, by replacement), with the original's description and lines, and the corrected amounts AEAT holds for the original (`0.00` after a rejection). `InvoiceType` has a new case for it, `CorrectiveOther` (R4).
+- **`Verifactu::listAeatErrorCodes()`:** the service's AEAT error codes, each with its fix and meaning, and the default fix for any other code.
+- **`isNotOnVerifactu()`:** the opposite of `isOnVerifactu()`, on the trait and the `VerifactuInvoice` interface.
+- **`verifactu:correct`** takes the invoice's uuid on the service as well as its key, and asks for the description when `--description` is missing. An empty answer sends the record again unchanged, as before.
+- **`Verifactu::fake()`** issues R4 invoices by replacement, refuses a replacement's fields as the service does (`invalid_correction_method`, `corrected_amounts_required`, `corrected_amounts_not_allowed`, `invalid_amount`), refuses a replacement for an invoice AEAT hasn't answered for yet with `invoice_awaiting_aeat`, as the service now does, and answers `listAeatErrorCodes()`. It also checks the customer (`recipient_not_identified`) before `external_reference_already_used`, in the service's order.
+
+There is no new migration and no new config key. See [Upgrading](README.md#from-02-to-03).
+
 ## v0.2.3 - 2026-12-01
 
 `Verifactu::fake()` now works in an app that makes Laravel's dates immutable.

@@ -13,10 +13,19 @@ enum InvoiceType: string
     case Simplified = 'F2';
     case ReplacesSimplified = 'F3';
     case Corrective = 'R1';
+
+    /**
+     * Any other correction, such as the customer.
+     */
+    case CorrectiveOther = 'R4';
+
     case CorrectiveOfSimplified = 'R5';
 
     public function isCorrective(): bool
     {
-        return $this === self::Corrective || $this === self::CorrectiveOfSimplified;
+        return match ($this) {
+            self::Corrective, self::CorrectiveOther, self::CorrectiveOfSimplified => true,
+            default => false,
+        };
     }
 }

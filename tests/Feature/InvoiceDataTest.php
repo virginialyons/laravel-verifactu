@@ -110,6 +110,50 @@ it('corrects a simplified invoice with an R5', function (): void {
         ->correction->toBe(['method' => 'difference', 'corrected_invoices' => [['invoice_number' => 'FACT-2026-00007', 'issue_date' => '2026-11-02']]]);
 });
 
+it('builds the service\'s body for fixing the customer of a rejected invoice, as an R4 by replacement', function (): void {
+    $rejected = Invoice::factory()->issued('2', '2026-11-18')->make(['id' => 1045, 'exempt_cents' => 10000, 'taxable_cents' => 0, 'aeat_status' => 'rejected']);
+
+    $data = InvoiceData::correctingCustomer($rejected, Recipient::spanish('A15022510', 'Acme S.L.'));
+
+    // The body on the service's "Fix or cancel an invoice" page, section
+    // "Fix the customer", with the original's own description.
+    expect($data->toArray())->toEqual([
+        'invoice_type' => 'R4',
+        'description' => 'Order 1045',
+        'total_amount' => '100.00',
+        'recipient' => ['tax_id' => 'A15022510', 'name' => 'Acme S.L.'],
+        'lines' => [
+            ['tax_base' => '100.00', 'exemption_reason' => 'E1'],
+        ],
+        'correction' => [
+            'method' => 'replacement',
+            'corrected_tax_base' => '0.00',
+            'corrected_tax_amount' => '0.00',
+            'corrected_invoices' => [['invoice_number' => 'FACT-2026-00002', 'issue_date' => '2026-11-18']],
+        ],
+    ]);
+});
+
+it('corrects the customer of an invoice AEAT accepted with errors with the amounts AEAT holds for it', function (): void {
+    $accepted = Invoice::factory()->issued('3', '2026-11-18')->make(['exempt_cents' => 10000, 'taxable_cents' => 5000, 'aeat_status' => 'accepted_with_errors']);
+
+    expect(InvoiceData::correctingCustomer($accepted, Recipient::spanish('A15022510', 'Acme S.L.'))->toArray())
+        ->total_amount->toBe('160.50')
+        ->correction->toBe([
+            'method' => 'replacement',
+            'corrected_tax_base' => '150.00',
+            'corrected_tax_amount' => '10.50',
+            'corrected_invoices' => [['invoice_number' => 'FACT-2026-00003', 'issue_date' => '2026-11-18']],
+        ]);
+});
+
+it('sends the new customer, not the one the original names', function (): void {
+    $rejected = Invoice::factory()->issued()->make(['customer_tax_id' => '00000000T', 'customer_name' => 'Wrong', 'aeat_status' => 'rejected']);
+
+    expect(InvoiceData::correctingCustomer($rejected, Recipient::spanish('A15022510', 'Acme S.L.'))->toArray())
+        ->recipient->toBe(['tax_id' => 'A15022510', 'name' => 'Acme S.L.']);
+});
+
 it('reads the referenced invoice from the configured columns, with a Carbon date', function (): void {
     $original = issuedInvoice('42', '2026-11-18');
 

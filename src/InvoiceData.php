@@ -29,6 +29,13 @@ class InvoiceData implements Arrayable
     /** @var array<int, array<string, string>> */
     protected array $references = [];
 
+    /**
+     * On a replacement (R4), the base and tax AEAT holds for the original.
+     */
+    protected int $correctedBaseCents = 0;
+
+    protected int $correctedTaxCents = 0;
+
     final public function __construct(protected string $description) {}
 
     public static function make(string $description): static
@@ -98,6 +105,28 @@ class InvoiceData implements Arrayable
         return $data;
     }
 
+    /**
+     * A corrective invoice that gives the original the right customer: R4,
+     * by replacement, with the original's description and lines, so the
+     * same total. AEAT holds nothing of a rejected original, so the
+     * corrected amounts are 0.00; otherwise they are the original's own.
+     */
+    public static function correctingCustomer(Model&VerifactuInvoice $original, Recipient $recipient): static
+    {
+        $sale = $original->toVerifactu();
+
+        $data = static::make($sale->description)->to($recipient)->lines($sale->lines);
+        $data->type = InvoiceType::CorrectiveOther;
+        $data->references = [$data->reference($original)];
+
+        if ($original->getAttribute(config()->string('verifactu.columns.status')) !== InvoiceStatus::Rejected) {
+            $data->correctedBaseCents = $sale->taxLines()->sum(fn (TaxLine $line): int => $line->baseCents);
+            $data->correctedTaxCents = $sale->taxLines()->sum(fn (TaxLine $line): int => $line->taxCents());
+        }
+
+        return $data;
+    }
+
     public function isSimplified(): bool
     {
         return $this->type === InvoiceType::Simplified;
@@ -146,10 +175,30 @@ class InvoiceData implements Arrayable
         $body['total_amount'] = TaxLine::decimal($this->totalCents());
 
         if ($this->type->isCorrective()) {
-            $body['correction'] = ['method' => 'difference', 'corrected_invoices' => $this->references];
+            $body['correction'] = $this->correction();
         }
 
         return $body;
+    }
+
+    /**
+     * How a corrective invoice corrects: by replacement for an R4, whose
+     * amounts are the new totals; for the difference otherwise.
+     *
+     * @return array<string, mixed>
+     */
+    protected function correction(): array
+    {
+        if ($this->type === InvoiceType::CorrectiveOther) {
+            return [
+                'method' => 'replacement',
+                'corrected_tax_base' => TaxLine::decimal($this->correctedBaseCents),
+                'corrected_tax_amount' => TaxLine::decimal($this->correctedTaxCents),
+                'corrected_invoices' => $this->references,
+            ];
+        }
+
+        return ['method' => 'difference', 'corrected_invoices' => $this->references];
     }
 
     /**

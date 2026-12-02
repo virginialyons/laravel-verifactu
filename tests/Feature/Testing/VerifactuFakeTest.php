@@ -918,6 +918,13 @@ it('refuses an invoice body as the service does: :dataset', function (array $bod
     'a replaced invoice by both numbers' => [sale(['invoice_type' => 'F3', 'replaced_invoices' => [['number' => '7', 'invoice_number' => 'FACT-2026-00007', 'issue_date' => '2026-11-02']]]), 'invalid_referenced_invoice', 'replaced_invoices.0'],
     'a corrected invoice by number 0' => [sale(['invoice_type' => 'R1', 'correction' => ['method' => 'difference', 'corrected_invoices' => [['number' => '0', 'issue_date' => '2026-11-02']]]]), 'invalid_referenced_invoice', 'correction.corrected_invoices.0.number'],
     'a corrected invoice by a number with a leading zero' => [sale(['invoice_type' => 'R1', 'correction' => ['method' => 'difference', 'corrected_invoices' => [['number' => '07', 'issue_date' => '2026-11-02']]]]), 'invalid_referenced_invoice', 'correction.corrected_invoices.0.number'],
+    'an unknown correction method' => [sale(['invoice_type' => 'R4', 'correction' => ['method' => 'substitution', 'corrected_invoices' => [['number' => '7', 'issue_date' => '2026-11-02']]]]), 'invalid_correction_method', 'correction.method'],
+    'a replacement without its corrected amounts' => [sale(['invoice_type' => 'R4', 'correction' => ['method' => 'replacement', 'corrected_invoices' => [['number' => '7', 'issue_date' => '2026-11-02']]]]), 'corrected_amounts_required', 'correction.corrected_tax_base'],
+    'a replacement without its corrected tax' => [sale(['invoice_type' => 'R4', 'correction' => ['method' => 'replacement', 'corrected_tax_base' => '0.00', 'corrected_invoices' => [['number' => '7', 'issue_date' => '2026-11-02']]]]), 'corrected_amounts_required', 'correction.corrected_tax_amount'],
+    'a correction for the difference with corrected amounts' => [sale(['invoice_type' => 'R1', 'correction' => ['method' => 'difference', 'corrected_tax_base' => '0.00', 'corrected_invoices' => [['number' => '7', 'issue_date' => '2026-11-02']]]]), 'corrected_amounts_not_allowed', 'correction.corrected_tax_base'],
+    'a correction for the difference with a corrected tax' => [sale(['invoice_type' => 'R1', 'correction' => ['method' => 'difference', 'corrected_tax_amount' => '0.00', 'corrected_invoices' => [['number' => '7', 'issue_date' => '2026-11-02']]]]), 'corrected_amounts_not_allowed', 'correction.corrected_tax_amount'],
+    'a corrected base as a number' => [sale(['invoice_type' => 'R4', 'correction' => ['method' => 'replacement', 'corrected_tax_base' => 0, 'corrected_tax_amount' => '0.00', 'corrected_invoices' => [['number' => '7', 'issue_date' => '2026-11-02']]]]), 'invalid_amount', 'correction.corrected_tax_base'],
+    'a corrected tax with a comma' => [sale(['invoice_type' => 'R4', 'correction' => ['method' => 'replacement', 'corrected_tax_base' => '0.00', 'corrected_tax_amount' => '0,00', 'corrected_invoices' => [['number' => '7', 'issue_date' => '2026-11-02']]]]), 'invalid_amount', 'correction.corrected_tax_amount'],
     'a corrected invoice by a number of 19 digits' => [sale(['invoice_type' => 'R1', 'correction' => ['method' => 'difference', 'corrected_invoices' => [['number' => Str::repeat('9', 19), 'issue_date' => '2026-11-02']]]]), 'invalid_referenced_invoice', 'correction.corrected_invoices.0.number'],
     'a description over 500 characters' => [sale(['description' => Str::repeat('a', 501)]), 'invalid_description', 'description'],
     'a blank customer\'s name' => [sale(['recipient' => ['tax_id' => 'A15022510', 'name' => ' ']]), 'invalid_recipient_name', 'recipient.name'],
@@ -941,6 +948,7 @@ it('issues an invoice at the edge of the service\'s rules: :dataset', function (
     'a simplified invoice of 3,000.00' => [sale(['invoice_type' => 'F2', 'recipient' => null, 'total_amount' => '3000.00', 'lines' => [['tax_base' => '3000.00', 'exemption_reason' => 'E1']]])],
     'a full invoice over 3,000.00' => [sale(['total_amount' => '3630.00', 'lines' => [['tax_base' => '3000.00', 'operation_qualification' => 'S1', 'tax_rate' => '21', 'tax_amount' => '630.00']]])],
     'an intra-EU supply to a customer with a foreign ID' => [sale(['recipient' => foreignCustomer(), 'lines' => [['tax_base' => '121.00', 'exemption_reason' => 'E5']]])],
+    'a replacement with its corrected amounts' => [sale(['invoice_type' => 'R4', 'correction' => ['method' => 'replacement', 'corrected_tax_base' => '-100.00', 'corrected_tax_amount' => '-21.00', 'corrected_invoices' => [['number' => '7', 'issue_date' => '2026-11-02']]]])],
     'a corrected invoice by a number of 18 digits' => [sale(['invoice_type' => 'R1', 'correction' => ['method' => 'difference', 'corrected_invoices' => [['number' => Str::repeat('9', 18), 'issue_date' => '2026-11-02']]]])],
 ]);
 
@@ -1026,6 +1034,108 @@ it('issues an F3 replacing a simplified invoice issued through it and one anothe
         ['kind' => 'replaced', 'invoice_number' => 'FACT-2026-00001', 'issue_date' => '2026-11-19'],
         ['kind' => 'replaced', 'invoice_number' => 'T-2025-00031', 'issue_date' => '2025-12-29'],
     ]);
+});
+
+it('issues an R4 that fixes the customer of a rejected invoice, by replacement', function (): void {
+    Verifactu::fake();
+    $rejected = answeredInvoice(InvoiceStatus::Rejected);
+
+    Verifactu::createInvoice(InvoiceData::correctingCustomer($rejected, Recipient::spanish('B12345674', 'Right S.L.'))->toArray());
+
+    expect(Verifactu::listInvoices(['include' => 'references', 'filter' => ['invoice_type' => 'R4']])['data'])
+        ->toHaveCount(1)
+        ->{0}->references->toBe([['kind' => 'corrected', 'invoice_number' => 'FACT-2026-00001', 'issue_date' => '2026-11-19']]);
+});
+
+/**
+ * An R4 by replacement of the given invoice, with AEAT holding nothing of it.
+ *
+ * @param  array<string, string>  $reference
+ * @return array<string, mixed>
+ */
+function replacementOf(array $reference): array
+{
+    return sale(['invoice_type' => 'R4', 'correction' => [
+        'method' => 'replacement',
+        'corrected_tax_base' => '0.00',
+        'corrected_tax_amount' => '0.00',
+        'corrected_invoices' => [$reference],
+    ]]);
+}
+
+it('refuses an R4 by replacement until AEAT answers for the invoice it corrects, as the service does: :dataset', function (array $reference): void {
+    Verifactu::fake();
+    Invoice::factory()->create()->sendToVerifactu();
+
+    expect(refusalOf(fn () => Verifactu::createInvoice(replacementOf($reference))))
+        ->status->toBe(409)
+        ->errorCode->toBe('invoice_awaiting_aeat');
+})->with([
+    'by number' => [['number' => '1', 'issue_date' => '2026-11-19']],
+    'by invoice_number' => [['invoice_number' => 'FACT-2026-00001', 'issue_date' => '2026-11-19']],
+]);
+
+it('names the first corrected invoice still waiting for AEAT, in the body\'s order', function (): void {
+    Verifactu::fake();
+    Invoice::factory()->count(2)->create()->each->sendToVerifactu();
+
+    expect(refusalOf(fn () => Verifactu::createInvoice(sale(['invoice_type' => 'R4', 'correction' => [
+        'method' => 'replacement',
+        'corrected_tax_base' => '0.00',
+        'corrected_tax_amount' => '0.00',
+        'corrected_invoices' => [
+            ['invoice_number' => 'OLD-2025-00118', 'issue_date' => '2025-12-29'],
+            ['number' => '2', 'issue_date' => '2026-11-19'],
+            ['number' => '1', 'issue_date' => '2026-11-19'],
+        ],
+    ]]))))->getMessage()->toBe('AEAT hasn\'t answered for FACT-2026-00002 yet, and a correction by replacement states what AEAT holds for it. Send it once that invoice\'s invoices.updated webhook arrives.');
+});
+
+it('refuses an unknown customer before its 409s, as the service does: :dataset', function (Closure $body): void {
+    Verifactu::fake();
+    Invoice::factory()->create()->sendToVerifactu();
+    Verifactu::createInvoice(sale(['external_reference' => 'order-1']));
+    Verifactu::taxIdCheck(TaxIdCheckResult::NotIdentified);
+
+    expect(refusalOf(fn () => Verifactu::createInvoice($body())))
+        ->status->toBe(422)
+        ->errorCode->toBe('recipient_not_identified');
+})->with([
+    'a replacement of an invoice AEAT has not answered for' => [fn (): array => replacementOf(['number' => '1', 'issue_date' => '2026-11-19'])],
+    'an external_reference already used' => [fn (): array => sale(['external_reference' => 'order-1'])],
+]);
+
+it('issues an R4 by replacement once AEAT has answered for the invoice it corrects', function (): void {
+    Verifactu::fake();
+    $original = Invoice::factory()->create();
+    $original->sendToVerifactu();
+    Verifactu::decide($original, InvoiceStatus::Rejected);
+
+    expect(Verifactu::createInvoice(replacementOf(['number' => '1', 'issue_date' => '2026-11-19'])))
+        ->status->toBe('pending');
+});
+
+it('issues at once :dataset', function (array $body): void {
+    Verifactu::fake();
+    Invoice::factory()->create()->sendToVerifactu();
+
+    expect(Verifactu::createInvoice($body))->status->toBe('pending');
+})->with([
+    'a correction for the difference of an invoice AEAT has not answered for' => [sale(['invoice_type' => 'R1', 'correction' => [
+        'method' => 'difference',
+        'corrected_invoices' => [['number' => '1', 'issue_date' => '2026-11-19']],
+    ]])],
+    'a replacement of an invoice issued elsewhere' => [replacementOf(['invoice_number' => 'OLD-2025-00118', 'issue_date' => '2025-12-29'])],
+]);
+
+it('cancels an invoice AEAT rejected, as the service does', function (): void {
+    Verifactu::fake();
+    $rejected = answeredInvoice(InvoiceStatus::Rejected);
+
+    $rejected->cancelOnVerifactu();
+
+    Verifactu::assertCancelled($rejected);
+    expect($rejected->fresh()->aeat_status)->toBe(InvoiceStatus::Pending);
 });
 
 it('refuses a correction of an invoice not issued yet, as the service does', function (): void {
@@ -1226,6 +1336,20 @@ it('answers in the token\'s environment: :dataset', function (string $token, str
     'test' => ['vf_test_token-for-tests', 'test'],
     'live' => ['vf_prod_token-for-tests', 'production'],
 ]);
+
+it('lists the AEAT error codes as the service does', function (): void {
+    Verifactu::fake();
+
+    $answer = Verifactu::listAeatErrorCodes();
+    $fixes = ['corrective_invoice', 'new_invoice', 'person_decides', 'correction'];
+
+    // The codes of the OpenAPI's AeatErrorCode schema (2 December 2026), in code order.
+    expect(Arr::pluck($answer['data'], 'code'))->toBe(['1193', '1239', '2000', '2001', '2002', '2003', '2004', '2007', '2008', '2009', '3000', '3001', '3002', '3003', '3004', '3500', '3501', '3502', '3503'])
+        ->and($answer['default_fix'])->toBeIn($fixes)
+        ->and($answer['data'])->each->toHaveKeys(['code', 'fix', 'meaning'])
+        ->and(Arr::pluck($answer['data'], 'fix'))->each->toBeIn([...$fixes, null])
+        ->and(Arr::pluck($answer['data'], 'meaning'))->each->toBeString()->not->toBeEmpty();
+});
 
 it('refuses a token that is not the service\'s', function (): void {
     config(['verifactu.token' => 'not-a-verifactu-token']);

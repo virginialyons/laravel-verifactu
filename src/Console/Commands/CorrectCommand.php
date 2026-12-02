@@ -7,38 +7,49 @@ namespace Vlec\Verifactu\Console\Commands;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
-use Illuminate\Database\Eloquent\Model;
-use LogicException;
-use Vlec\Verifactu\Contracts\VerifactuInvoice;
+use InvalidArgumentException;
+use Vlec\Verifactu\Console\Commands\Concerns\FindsInvoices;
 use Vlec\Verifactu\Exceptions\VerifactuException;
 
-#[Signature('verifactu:correct {invoice : The key of the invoice model} {--description= : The record\'s new description}')]
+use function Laravel\Prompts\text;
+
+#[Signature('verifactu:correct {invoice : The invoice\'s uuid on the service, or its model key} {--description= : The record\'s new description}')]
 #[Description('Send AEAT a new record of an invoice: with a new description, or unchanged after a technical rejection')]
 class CorrectCommand extends Command
 {
+    use FindsInvoices;
+
     public function handle(): int
     {
-        /** @var class-string<Model&VerifactuInvoice> $model */
-        $model = config()->string('verifactu.model');
-
-        $invoice = $model::query()->find($this->argument('invoice'));
+        $invoice = $this->findInvoice($this->input()->string('invoice')->toString());
 
         if ($invoice === null) {
-            $this->components->error('There is no invoice with that key.');
+            $this->components->error('There is no invoice with that uuid or key.');
 
             return self::FAILURE;
         }
 
-        // Without a filled description, the record is sent again unchanged.
-        $description = null;
+        if ($invoice->isNotOnVerifactu()) {
+            $this->components->error('The invoice is not on Verifactu yet: send it with sendToVerifactu() first.');
 
-        if ($this->input()->filled('description')) {
-            $description = $this->input()->string('description')->toString();
+            return self::FAILURE;
+        }
+
+        $description = $this->input()->string('description')->toString();
+
+        // An empty --description= answers the question: send the record unchanged.
+        if ($this->option('description') === null && $this->input->isInteractive()) {
+            $description = text('The record\'s new description', hint: 'Leave it empty to send the record again unchanged.');
+        }
+
+        // Without a description, the record is sent again unchanged.
+        if (blank($description)) {
+            $description = null;
         }
 
         try {
             $invoice->correctOnVerifactu($description);
-        } catch (VerifactuException|LogicException $exception) {
+        } catch (VerifactuException|InvalidArgumentException $exception) {
             $this->components->error($exception->getMessage());
 
             return self::FAILURE;

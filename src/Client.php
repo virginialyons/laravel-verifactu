@@ -177,6 +177,17 @@ class Client
     }
 
     /**
+     * Every AEAT error code the service singles out, with the fix the app
+     * sends after it: the service's answer, with data and default_fix.
+     *
+     * @return array<string, mixed>
+     */
+    public function listAeatErrorCodes(): array
+    {
+        return $this->send('GET', 'aeat-error-codes');
+    }
+
+    /**
      * Asks AEAT whether it knows the Spanish tax ID under this name.
      */
     public function checkTaxId(string $taxId, string $name): TaxIdCheck

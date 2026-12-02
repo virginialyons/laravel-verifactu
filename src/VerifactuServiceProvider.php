@@ -9,6 +9,7 @@ use Illuminate\Queue\QueueRoutes;
 use Illuminate\Support\Collection;
 use Illuminate\Support\ServiceProvider;
 use Vlec\Verifactu\Console\Commands\CorrectCommand;
+use Vlec\Verifactu\Console\Commands\FixCustomerCommand;
 use Vlec\Verifactu\Console\Commands\InstallCommand;
 use Vlec\Verifactu\Console\Commands\RefreshPendingCommand;
 use Vlec\Verifactu\Console\Commands\StatusCommand;
@@ -60,6 +61,7 @@ class VerifactuServiceProvider extends ServiceProvider
             StatusCommand::class,
             RefreshPendingCommand::class,
             CorrectCommand::class,
+            FixCustomerCommand::class,
         ]);
 
         AboutCommand::add('Verifactu', function (Client $client): array {

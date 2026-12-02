@@ -53,6 +53,7 @@ it('sends each operation to its endpoint with the token', function (Closure $cal
     'getInvoiceBatch' => [fn () => Verifactu::getInvoiceBatch('uuid-1'), 'GET', 'invoice-batches/uuid-1', null],
     'listInvoiceBatchItems' => [fn () => Verifactu::listInvoiceBatchItems('uuid-1', page: 2), 'GET', 'invoice-batches/uuid-1/items?page=2', null],
     'listInvoiceBatchItems from the first page' => [fn () => Verifactu::listInvoiceBatchItems('uuid-1'), 'GET', 'invoice-batches/uuid-1/items?page=1', null],
+    'listAeatErrorCodes' => [fn () => Verifactu::listAeatErrorCodes(), 'GET', 'aeat-error-codes', null],
 ]);
 
 it('returns the resource of a single answer and the whole page of a list', function (): void {
@@ -64,6 +65,27 @@ it('returns the resource of a single answer and the whole page of a list', funct
     expect(Verifactu::getInvoice('uuid-1'))->toBe(['uuid' => 'uuid-1'])
         ->and(Verifactu::listInvoices())->toBe(['data' => [['uuid' => 'uuid-1']], 'meta' => ['total' => 1]]);
 });
+
+it('returns the AEAT error codes as the service answered them, with the default fix', function (): void {
+    $answer = [
+        'data' => [['code' => '1239', 'fix' => 'corrective_invoice', 'meaning' => 'The customer\'s tax ID isn\'t in AEAT\'s census.']],
+        'default_fix' => 'correction',
+    ];
+    Http::fake(['verifactu.test/api/v1/aeat-error-codes' => Http::response($answer)]);
+
+    expect(Verifactu::listAeatErrorCodes())->toBe($answer);
+});
+
+it('throws the service\'s refusal to list the AEAT error codes: :dataset', function (int $status, ?string $code): void {
+    Http::fake(['verifactu.test/api/v1/aeat-error-codes' => Http::response(['message' => 'Refused.', 'code' => $code], $status)]);
+
+    expect(fn () => Verifactu::listAeatErrorCodes())->toThrow(function (VerifactuException $exception) use ($status, $code): void {
+        expect($exception)->status->toBe($status)->errorCode->toBe($code)->getMessage()->toBe('Refused.');
+    });
+})->with([
+    'a wrong token' => [401, null],
+    'an environment switched off' => [403, 'environment_disabled'],
+]);
 
 it('checks a tax ID without an Idempotency-Key and returns AEAT\'s answer', function (): void {
     Http::fake(['verifactu.test/api/v1/tax-id-checks' => Http::response(['data' => [
